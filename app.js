@@ -59,10 +59,10 @@
     document.getElementById('profile-name').textContent = state.profile.name;
     document.getElementById('profile-avatar').textContent = initials(state.profile.name);
     document.getElementById('top-avatar').textContent = initials(state.profile.name);
-    const title = state.selectedClientId ? 'Ficha da cliente' : ({ clientes: 'Clientes', atendimentos: 'Atendimentos', resumo: 'Visão geral', perfil: 'Meu perfil' }[state.page] || 'Clientes');
+    const title = state.selectedClientId ? 'Ficha da cliente' : ({ agenda: 'Agenda', clientes: 'Clientes', atendimentos: 'Atendimentos', resumo: 'Visão geral', perfil: 'Meu perfil' }[state.page] || 'Clientes');
     document.getElementById('breadcrumb-current').textContent = title;
     if (state.selectedClientId) renderClientDetail();
-    else if (state.page === 'clientes') renderClients();
+    else if (state.page === 'agenda') drawAgenda(); else if (state.page === 'clientes') renderClients();
     else if (state.page === 'atendimentos') renderAttendances();
     else if (state.page === 'perfil') renderProfile();
     else renderSummary();
@@ -92,7 +92,7 @@
     const last = items[0];
     return `<div class="client-row"><div class="client-main"><span class="client-avatar ${client.color || 'green'}">${escapeHTML(initials(client.name))}</span><div><div class="client-name">${escapeHTML(client.name)}</div><div class="client-sub">${items.length} ${items.length === 1 ? 'atendimento' : 'atendimentos'}${client.active ? '' : ' · Inativa'}</div></div></div><div class="row-phone">${escapeHTML(client.phone)}</div><div class="row-last">${last ? dateLabel(last.date) : 'Ainda sem visita'}<small>${last ? last.procedures.map(escapeHTML).join(' · ') : '—'}</small></div><button class="button button-quiet row-action" data-action="open-client" data-id="${client.id}">Ver ficha <span aria-hidden="true">›</span></button></div>`;
   };
-  const renderClientDetail = () => {
+  const renderClientDetail = () => { drawClientDetail(); drawUpcoming(); }; const drawClientDetail = () => {
     const client = clientById(state.selectedClientId);
     if (!client) { state.selectedClientId = null; return renderClients(); }
     const items = clientAttendances(client.id);
@@ -112,7 +112,10 @@
   };
   const renderHistory = (client, items) => {
     if (!items.length) return `<section class="panel list-empty"><div class="empty-icon">▤</div><strong>O histórico começa aqui</strong><p>Registre o primeiro atendimento de ${escapeHTML(client.name.split(' ')[0])}.</p></section>`;
-    return `<div class="history-heading"><strong>Histórico de atendimentos</strong><span>Mais recentes primeiro</span></div><div class="history-list">${items.map((item) => attendanceCard(item)).join('')}</div>`;
+    const cancelled = items.filter(item => item.cancelled);
+    const onlyCancelled = state.cancelledHistoryClient === client.id;
+    const visible = onlyCancelled ? cancelled : items;
+    return `<div class="history-heading"><strong>Histórico de atendimentos</strong><label>Exibir <select class="select-compact" id="history-filter"><option value="all">Todos (${items.length})</option><option value="cancelled" ${onlyCancelled?'selected':''}>Cancelados (${cancelled.length})</option></select></label></div><div class="history-list">${visible.map(attendanceCard).join('') || '<p>Nenhum atendimento cancelado.</p>'}</div>`;
   };
   const attendanceCard = (item) => {
     const [year, month, day] = item.date.split('-').map(Number);
@@ -229,7 +232,7 @@
     const focus = modalRoot.querySelector('input:not([type=hidden]), textarea, select');
     if (focus) setTimeout(() => focus.focus(), 30);
   };
-  const closeDrawer = () => { modalRoot.innerHTML = ''; };
+  const closeDrawer = () => { delete modalRoot.dataset.booking; modalRoot.innerHTML = ''; };
   const clientForm = (client) => {
     const editing = Boolean(client);
     const body = `<form id="client-form" novalidate><div class="form-section-title">Informações principais</div><div class="form-grid">
@@ -281,9 +284,9 @@
       const form = modalRoot.querySelector('#attendance-form');
       form.dataset.editId = attendance?.id || '';
       form.addEventListener('submit', (e) => { e.preventDefault(); saveAttendance(attendance?.id); });
-      modalRoot.querySelector('#attendance-amount').addEventListener('input', syncPaymentArea);
+      modalRoot.querySelector('#attendance-amount').addEventListener('input', () => syncPaymentArea());
       modalRoot.querySelector('#procedure-entry').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addProcedure(); } });
-      modalRoot.querySelector('#payment-area').addEventListener('change', (e) => { if (e.target.name === 'paymentStatus') syncPaymentArea(); });
+      modalRoot.querySelector('#payment-area').addEventListener('change', (e) => { if (e.target.name === 'paymentStatus') syncPaymentArea(e.target.value); });
       syncPaymentArea(chosenStatus);
     });
   };
@@ -330,7 +333,7 @@
     if (old?.paymentStatus === 'paid' && old.amount !== amount && !window.confirm(`O valor já está marcado como pago (${brl(old.amount)}). Confirmar a correção para ${brl(amount)}?`)) return;
     const clientId = id ? old.clientId : formData.clientId;
     const record = { id: old?.id || uid(), clientId, date: formData.date, amount, procedures, products: modalRoot.querySelector('#attendance-products').value.split(/\n|,/).map((v) => v.trim()).filter(Boolean), notes: modalRoot.querySelector('#attendance-notes').value.trim(), paymentStatus, paymentMethod: paymentMethod || '', paymentDate: paymentDate || '', cancelled: false };
-    if (old) Object.assign(old, record); else state.attendances.push(record);
+    const booking = bookings.find(b => b.id === modalRoot.dataset.booking); if (booking) { booking.visit = record.id; booking.status = "Atendida"; } if (old) Object.assign(old, record); else state.attendances.push(record);
     closeDrawer(); state.page = 'clientes'; state.selectedClientId = clientId; state.detailTab = 'history'; render(); showToast(id ? 'Atendimento atualizado' : 'Atendimento registrado');
   };
   const toggleClient = (id) => {
@@ -419,6 +422,7 @@
     }
   });
   document.addEventListener('change', (event) => {
+    if (event.target.id === 'history-filter') { state.cancelledHistoryClient = event.target.value === 'cancelled' ? state.selectedClientId : null; renderClientDetail(); }
     if (event.target.id === 'attendance-filter') { state.attendanceFilter = event.target.value; renderAttendances(); }
     if (event.target.id === 'summary-month') { state.summaryMonth = event.target.value || dateISO(today).slice(0, 7); renderSummary(); }
   });
@@ -434,6 +438,133 @@
   document.addEventListener('click', (event) => {
     if (event.target.id === 'search-clear') { state.query = ''; renderClients(); document.getElementById('client-search').focus(); }
     if (event.target.classList.contains('modal-backdrop') && event.target === event.target.closest('.modal-backdrop')) closeDrawer();
+  });
+  const bookings = [];
+  let day = dateISO(today), calendarMode = 'day', cancelledVisible = false;
+  const E = escapeHTML;
+  const minute = t => Number(t.slice(0,2))*60 + Number(t.slice(3));
+  const offsetDay = (d,n) => { const v=new Date(d+'T12:00'); v.setDate(v.getDate()+n); return dateISO(v); };
+  const startAt = b => Date.parse(b.date+'T'+b.time)/60000;
+  const overlaps = (a,b) => startAt(a)<startAt(b)+Math.max(1,+b.duration) && startAt(b)<startAt(a)+Math.max(1,+a.duration);
+  const btn = (label,action,id='') => `<button type="button" class="button" data-cal="${action}" data-key="${E(id)}">${label}</button>`;
+  const activeBooking = b => ['Agendada','Bloqueio'].includes(b.status);
+  function row(b) {
+    const name=b.client ? clientById(b.client)?.name : 'Bloqueio';
+    return `<article class="cal-event"><strong>${b.time} · ${E(name)} · ${E(b.service)}</strong><small>${b.status}${b.duration?' · '+b.duration+' min':''}</small>${b.notes?'<p>'+E(b.notes)+'</p>':''}<div>${activeBooking(b)?btn('Remarcar','edit',b.id)+btn('Cancelar','cancel',b.id):''}${b.status==='Agendada'?btn('Não compareceu','absent',b.id)+btn('Registrar atendimento','visit',b.id):''}${b.visit?btn('Ver atendimento','visit',b.id):''}</div></article>`;
+  }
+  function drawUpcoming() {
+    const items=bookings.filter(b=>b.client===state.selectedClientId && b.status==='Agendada' && startAt(b)>=Date.now()/60000).sort((a,b)=>startAt(a)-startAt(b));
+    view.insertAdjacentHTML('beforeend','<section class="panel cal-panel"><h2>Próximos agendamentos</h2>'+ (items.map(b=>'<p>'+b.date.split('-').reverse().join('/')+'</p>'+row(b)).join('') || 'Nenhum agendamento futuro.')+'</section>');
+  }
+  function monthCalendar() {
+    const first = new Date(day.slice(0,7)+'-01T12:00');
+    const start = offsetDay(dateISO(first), -((first.getDay()+6)%7));
+    const daysInMonth = new Date(first.getFullYear(), first.getMonth()+1, 0).getDate();
+    const count = 7*Math.ceil((((first.getDay()+6)%7)+daysInMonth)/7);
+    const weekdays = ['Seg','Ter','Qua','Qui','Sex','Sáb','Dom'];
+    const visible = bookings.filter(b => cancelledVisible || b.status !== 'Cancelada').sort((a,b)=>startAt(a)-startAt(b));
+    const cells = Array.from({length:count}, (_,i)=>{
+      const date = offsetDay(start,i);
+      const entries = visible.filter(b=>b.date===date || (!b.client && overlaps(b,{date,time:'00:00',duration:1440})));
+      const events = entries.map(b=>{
+        const name = b.client ? clientById(b.client)?.name : 'Bloqueio';
+        const label = E([b.time,name,b.service,b.status].join(' · '));
+        return `<button class="month-event" data-status="${E(b.status)}" data-cal="details" data-key="${E(b.id)}" title="${label}" aria-label="${label}"><b>${b.time}</b> ${E(name)} · ${E(b.service)}</button>`;
+      }).join('');
+      return `<section class="month-cell" data-muted="${date.slice(0,7)!==day.slice(0,7)}"><button class="month-day" aria-label="Abrir dia ${date.split('-').reverse().join('/')}" data-today="${date===dateISO(today)}" data-cal="open-day" data-key="${date}">${Number(date.slice(-2))}</button>${events}</section>`;
+    });
+    return '<div class="month-scroll"><div class="month-grid">'+weekdays.map(w=>'<strong class="weekday">'+w+'</strong>').join('')+cells.join('')+'</div></div>';
+  }
+  function drawAgenda() {
+    const weekly = calendarMode === 'week';
+    const first=weekly?offsetDay(day,-((new Date(day+'T12:00').getDay()+6)%7)):day;
+    const columns=Array.from({length:weekly?7:1},(_,i)=>offsetDay(first,i));
+    const period = new Date(day+'T12:00').toLocaleDateString('pt-BR',{month:'long',year:'numeric'});
+    const modes = Object.entries({day:'Dia',week:'Semana',month:'Mês'}).map(([key,label])=>`<button data-cal="mode" data-key="${key}" aria-pressed="${calendarMode===key}">${label}</button>`).join('');
+    view.innerHTML=`<header class="agenda-head"><h1>Agenda</h1><div>${btn('Bloquear período','block')}${btn('+ Novo agendamento','new')}</div></header><div class="cal-tools"><h2>${E(period)}</h2><div class="mode-switch" aria-label="Visualização">${modes}</div>${btn('Anterior','prev')}${btn('Hoje','today')}${btn('Próximo','next')}<input type="date" aria-label="Dia da agenda" id="cal-date" value="${day}"><label><input type="checkbox" id="cal-cancel" ${cancelledVisible?'checked':''}> Mostrar cancelados</label></div>` + (calendarMode==='month' ? monthCalendar() : `<div class="cal-scroll"><div class="cal-grid" style="--days:${columns.length}">${columns.map(d=>`<section><h3>${new Date(d+'T12:00').toLocaleDateString('pt-BR',{weekday:'short',day:'2-digit',month:'2-digit'})}</h3>${Array.from({length:48},(_,i)=>{
+      const time=String(Math.floor(i/2)).padStart(2,'0')+':'+(i%2?'30':'00');
+      const slot={date:d,time,duration:30};
+      const entries=bookings.filter(b=>overlaps(slot,b) && (cancelledVisible || b.status!=='Cancelada')).sort((a,b)=>startAt(a)-startAt(b));
+      return '<div class="cal-slot">'+btn(time,'slot',d+'T'+time)+entries.map(b=>startAt(b)>=startAt(slot)?row(b):activeBooking(b)?'<small>'+E(b.service)+' · em andamento</small>':'').join('')+'</div>';
+    }).join('')}</section>`).join('')}</div></div>`);
+    if(calendarMode==='day'){
+      const scroll=view.querySelector('.cal-scroll');
+      const seven=scroll.querySelectorAll('.cal-slot')[14];
+      scroll.scrollTop=seven.getBoundingClientRect().top-scroll.getBoundingClientRect().top-scroll.querySelector('h3').offsetHeight;
+    }
+    view.querySelector('#cal-date').onchange=e=>{if(e.target.value){day=e.target.value;drawAgenda();}};
+    view.querySelector('#cal-cancel').onchange=e=>{cancelledVisible=e.target.checked;drawAgenda();};
+  }
+  function bookingForm(b, block=false) {
+    const field=(label,name,type,attrs='')=>`<label class="field">${label}<input name="${name}" type="${type}" value="${E(String(b[name]??''))}" ${attrs}></label>`;
+    const options=state.clients.filter(c=>c.active || c.id===b.client).map(c=>`<option value="${c.id}" ${c.id===b.client?'selected':''}>${E(c.name)} · ${E(c.phone)}</option>`).join('');
+    const blockOptions = '<label class="field">Tipo de bloqueio<select name="blockType"><option value="hours">Por horário</option><option value="day">Dia inteiro</option><option value="range">Vários dias inteiros</option></select></label>'+field('Último dia (inclusive)','endDate','date');
+    const customer=block?blockOptions:`<label class="field">Cliente<select required name="client"><option value="">Selecione</option>${options}<option value="new">Cadastrar nova cliente</option></select></label><fieldset hidden id="quick-client">${field('Nome completo','name','text')}${field('Telefone','phone','tel')}</fieldset>`;
+    openDrawer(block?'Bloquear período':b.id?'Remarcar':'Novo agendamento','',`<form id="cal-form" class="form-grid">${customer}${field('Data','date','date','required')}${field('Início','time','time','required')}${field(block?'Motivo':'Serviço','service','text','required')}${field('Duração (min)','duration','number','min="1" '+(block?'required':''))}${block?'':field('Valor combinado (R$)','amount','number','min="0" step=".01"')}${field('Observações','notes','text')}</form>`,'<button class="button button-primary" form="cal-form">Salvar</button>');
+    const form=document.querySelector('#cal-form');
+    if(block){
+      const fields=form.elements;
+      fields.blockType.value=b.blockType || 'hours';
+      function updateBlockFields(){
+        const hours=fields.blockType.value==='hours';
+        for(const field of [fields.time,fields.duration,fields.endDate]){
+          field.disabled=field===fields.endDate ? fields.blockType.value!=='range' : !hours;
+          field.closest('label').style.display=field.disabled?'none':'';
+          field.required=!field.disabled;
+        }
+        fields.endDate.min=fields.date.value;
+      }
+      fields.blockType.onchange=fields.date.onchange=updateBlockFields;
+      updateBlockFields();
+    }
+    if(!block) form.elements.client.onchange=e=>{const quick=e.target.value==='new';form.querySelector('fieldset').hidden=!quick;for(const k of ['name','phone'])form.elements[k].required=quick;};
+    form.onsubmit=e=>{
+      e.preventDefault();
+      const data=Object.fromEntries(new FormData(form));
+      if(block && data.blockType!=='hours'){
+        data.time='00:00';
+        const last=data.blockType==='range'?data.endDate:data.date;
+        data.duration=(Date.parse(offsetDay(last,1)+'T00:00')-Date.parse(data.date+'T00:00'))/60000;
+      }
+      data.service=data.service.trim();
+      if(!data.service) return showToast('Informe o serviço ou motivo.');
+      if(data.client==='new' && (!data.name.trim() || data.phone.replace(/\D/g,'').length<10)) return showToast('Informe nome e telefone com DDD.');
+      if(bookings.some(x=>x.id!==b.id && activeBooking(x) && overlaps(x,data)) && !confirm('Há outro agendamento ou bloqueio nesse horário. Salvar mesmo assim?')) return;
+      if(data.client==='new'){data.client=uid();state.clients.push({id:data.client,name:data.name.trim(),phone:data.phone.trim(),email:'',address:'',birth:'',notes:'',active:true,color:'rose'});}
+      Object.assign(b,data);
+      if(!b.id){b.id=uid();b.status=block?'Bloqueio':'Agendada';bookings.push(b);}
+      day=b.date;closeDrawer();render();
+    };
+  }
+  document.addEventListener('click',e=>{
+    const el=e.target.closest('[data-cal]');if(!el)return;
+    const action=el.dataset.cal,key=el.dataset.key,b=bookings.find(x=>x.id===key);
+    if(action==='edit') return bookingForm(b,b.status==='Bloqueio');
+    if(['new','slot','block'].includes(action))return bookingForm({date:key.slice(0,10)||day,time:key.slice(11)},action==='block');
+    if(action==='visit'){
+      if(b.visit)return attendanceForm(state.attendances.find(x=>x.id===b.visit));
+      attendanceForm(null,b.client);modalRoot.dataset.booking=b.id; document.querySelectorAll('#attendance-client option').forEach(option => { option.disabled = option.value !== b.client; });
+      for(const [id,value] of [['attendance-date',b.date],['attendance-amount',b.amount],['procedure-entry',b.service]]){const input=document.getElementById(id);input.value=value;input.dispatchEvent(new Event('input',{bubbles:true}));}
+      addProcedure();return;
+    }
+        if(action==='mode') calendarMode=key;
+    if(action==='today') day=dateISO(today);
+    if(action==='open-day'){day=key;calendarMode='day';}
+    if(action==='details'){
+      openDrawer(b.client ? clientById(b.client).name : 'Bloqueio',b.date.split('-').reverse().join('/'),row(b),btn('Abrir dia','open-day',b.date));
+      return;
+    }
+    if(action==='open-day' || action==='absent' || action==='cancel') closeDrawer();
+        if(action==='prev'||action==='next'){
+      const step=action==='prev'?-1:1;
+      if(calendarMode==='month'){
+        const target=new Date(day.slice(0,7)+'-01T12:00');
+        target.setMonth(target.getMonth()+step);
+        day=dateISO(target);
+      } else day=offsetDay(day,step*(calendarMode==='week'?7:1));
+    }
+    if(action==='cancel'||action==='absent'){if(!confirm(action==='cancel'?'Cancelar esta reserva?':'Registrar falta?'))return;b.status=action==='cancel'?'Cancelada':'Não compareceu';}
+    render();
   });
   const currentDate = new Intl.DateTimeFormat('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'America/Sao_Paulo' }).format(new Date());
   document.getElementById('today-label').textContent = currentDate;

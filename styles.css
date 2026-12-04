@@ -343,3 +343,32 @@ h1 { margin-bottom: 7px; font: 800 28px 'Segoe UI', 'Aptos', sans-serif; letter-
   .drawer-footer .button { padding: 0 9px; }
   .toast { right: 13px; bottom: 13px; left: 13px; justify-content: center; }
 }
+.cal-tools,.cal-event div{display:flex;flex-wrap:wrap;gap:.45rem;margin:.7rem 0}.cal-scroll{overflow:auto;max-height:70vh}.cal-grid{display:grid;grid-template-columns:repeat(var(--days),minmax(180px,1fr));gap:.5rem}.cal-grid section,.cal-panel{background:white;padding:1rem;border-radius:12px}.cal-grid h3{position:sticky;top:0;background:white;padding:.6rem;z-index:1}.cal-slot{border-top:1px solid #ddd;padding:.4rem;min-height:44px}.cal-event{padding:.6rem;background:#f4eee9;border-radius:8px;margin:.3rem 0}.cal-event small,.cal-slot small{display:block}.cal-panel{margin-top:1rem}
+
+.agenda-head,.agenda-head>div,.mode-switch{display:flex;align-items:center;gap:.5rem}
+.agenda-head{justify-content:space-between;flex-wrap:wrap}
+.agenda-head [data-cal="new"]{background:#365848;color:white}
+.cal-tools{align-items:center;padding:.85rem 0;gap:.55rem}
+.cal-tools h2{font-size:1.18rem;text-transform:capitalize;margin:0 auto 0 0}
+.cal-tools label,.cal-tools input{font:inherit;font-size:.85rem}
+.mode-switch{background:#e8ede7;border-radius:12px;padding:3px;gap:1px}
+.mode-switch button,.month-day,.month-event{font:inherit;border:0;cursor:pointer}
+.mode-switch button{background:transparent;padding:.45rem .75rem;border-radius:9px}
+.mode-switch [aria-pressed="true"]{background:white;color:#254b37;box-shadow:0 1px 4px #243c2624;font-weight:700}
+.month-scroll,.cal-scroll{border:1px solid #d9e2da;border-radius:14px;background:white;overflow:auto}
+.month-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:1px;background:#e1e6df}
+.weekday{text-align:center;padding:.65rem 0;background:#eff3ee;color:#4c6254;font-size:.8rem}
+.month-cell{min-height:100px;min-width:0;padding:5px;background:white}
+.month-cell[data-muted=true]{background:#f6f7f4;color:#758176}
+.month-day{display:block;border-radius:50%;background:transparent;color:inherit;width:30px;height:30px;font-size:.85rem}
+.month-day:hover,.month-cell:focus-within .month-day{background:#e6efe7}
+.month-day[data-today=true]{background:#365848;color:white}
+.month-event{display:block;width:100%;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin:3px 0;background:#e4efe5;color:#294a35;border-left:3px solid #618567;border-radius:4px;padding:4px;font-size:.74rem}
+.month-event[data-status="Bloqueio"]{background:#f8ecd8;color:#674919;border-color:#aa803e}
+.month-event[data-status="Não compareceu"],.month-event[data-status="Cancelada"]{background:#f2e6e5;color:#693e3e;border-color:#ab7573}
+.month-event[data-status="Cancelada"]{text-decoration:line-through}
+.cal-grid{gap:1px;background:#dce4db}.cal-grid section{border-radius:0;padding:.5rem}
+.cal-grid h3{color:#365848;background:#eff3ee;border-radius:7px}
+.cal-slot .button[data-cal="slot"]{background:transparent;color:#566957;border:0;font-variant-numeric:tabular-nums}
+.cal-event{border-left:3px solid #698c72;background:#edf4ee}
+@media(max-width:720px){.month-grid{min-width:510px}.month-cell{min-height:74px}.agenda-head>div{flex-wrap:wrap}.cal-tools h2{width:100%}}
