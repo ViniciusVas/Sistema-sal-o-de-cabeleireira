@@ -69,6 +69,11 @@
     else renderSummary();
   };
   const inventory = [];
+  const movements = [];
+  function updateStock(product, balance, reason) {
+    movements.unshift({name: productLabel(product), previous: product.stock, balance, reason, time: new Date()});
+    product.stock = balance;
+  }
   const productLabel = p => [p.name, p.brand, p.size, p.code].filter(Boolean).join(' · ');
 
   function renderInventory() {
@@ -88,11 +93,29 @@
         ${units('Estoque inicial (unidades)', 0)}
         <label class="field">Estoque mínimo (unidades)<input type="number" name="minimum" min="0" step="1" placeholder="Opcional"></label>
         </div>`, 'Cadastrar'],
-      ['adjust', 'Ajustar estoque', picker + units('Novo saldo em unidades', 0), 'Salvar saldo']
     ];
     view.innerHTML = `<div class="page-heading"><h1>Produtos e vendas</h1><button class="button button-primary" data-action="new-attendance">Registrar atendimento</button></div><div class="inventory-forms">${forms.map(([id,title,fields,action]) => `<form class="panel info-panel" data-stock="${id}"><h2>${title}</h2>${fields}<button class="button button-primary" ${id !== 'product' && !inventory.length ? 'disabled' : ''}>${action}</button></form>`).join('')}</div>
-      <section class="panel info-panel"><h2>Estoque atual</h2>${inventory.map(p => `<div class="recent-row"><div class="attendance-info"><strong>${escapeHTML(productLabel(p))}</strong><small>${brl(p.retail / 100)} por unidade${p.minimum !== null ? ' · Mínimo: ' + p.minimum + ' un.' : ''}</small></div><div><strong>${p.stock} un.</strong>${p.stock === 0 || (p.minimum !== null && p.stock <= p.minimum) ? '<small class="stock-warning">' + (p.stock === 0 ? 'Esgotado' : 'Repor estoque') + '</small>' : ''}</div></div>`).join('') || '<p>Nenhum produto cadastrado.</p>'}</section>
+      <section class="panel info-panel"><div class="section-title"><h2>Estoque atual</h2><button class="button button-secondary" id="adjust-stock" ${inventory.length ? '' : 'disabled'}>Ajustar estoque</button></div>${inventory.map(p => `<div class="recent-row"><div class="attendance-info"><strong>${escapeHTML(productLabel(p))}</strong><small>${brl(p.retail / 100)} por unidade${p.minimum !== null ? ' · Mínimo: ' + p.minimum + ' un.' : ''}</small></div><div><strong>${p.stock} un.</strong>${p.stock === 0 || (p.minimum !== null && p.stock <= p.minimum) ? '<small class="stock-warning">' + (p.stock === 0 ? 'Esgotado' : 'Repor estoque') + '</small>' : ''}</div></div>`).join('') || '<p>Nenhum produto cadastrado.</p>'}</section>
+      <section class="panel info-panel"><h2>Extrato de estoque</h2>${movements.map(m => `<div class="recent-row"><div class="attendance-info"><strong>${escapeHTML(m.name)}</strong><small>${m.time.toLocaleString('pt-BR')} · ${escapeHTML(m.reason)}</small></div><span>${m.previous} → ${m.balance} un.</span></div>`).join('') || '<p>Nenhuma movimentação registrada.</p>'}</section>
       <section class="panel info-panel"><h2>Vendas registradas</h2>${sales.map(s => `<div class="recent-row"><div class="attendance-info"><strong>${escapeHTML(s.name)}</strong><small>${escapeHTML(s.buyer)} · ${dateLabel(s.date)} · ${s.units} × ${brl(s.cents / 100)}</small></div><strong>${brl(s.units * s.cents / 100)}</strong></div>`).join('') || '<p>Nenhuma venda registrada.</p>'}</section>`;
+    view.querySelector('#adjust-stock').onclick = () => {
+      openDrawer('Ajustar estoque', 'Informe o saldo contado e o motivo da alteração.',
+        `<form id="stock-adjustment" class="field">${picker}${units('Novo saldo em unidades', 0)}
+        <label class="field">Motivo do ajuste<textarea required maxlength="500" name="reason" placeholder="Ex.: reposição ou perda por avaria"></textarea></label></form>`,
+        '<button class="button button-secondary" data-action="close-modal">Cancelar</button><button class="button button-primary" form="stock-adjustment">Salvar ajuste</button>', () => {
+          const form = modalRoot.querySelector('#stock-adjustment');
+          form.onsubmit = event => {
+            event.preventDefault();
+            const product = inventory.find(p => p.id === form.elements.product.value);
+            const balance = Number(form.elements.units.value);
+            const reason = form.elements.reason.value.trim();
+            if (!reason || !product || !Number.isSafeInteger(balance) || balance < 0) return formError('Confira o saldo e informe o motivo.');
+            if (balance === product.stock) return formError('O saldo informado já é o saldo atual.');
+            updateStock(product, balance, reason);
+            closeDrawer(); renderInventory(); showToast('Ajuste registrado.');
+          };
+        });
+    };
     view.querySelectorAll('[data-stock]').forEach(form => form.addEventListener('submit', event => {
       event.preventDefault();
       const fields = new FormData(form);
@@ -108,11 +131,10 @@
         const minimum = fields.get('minimum') === '' ? null : Number(fields.get('minimum'));
         if (!Number.isSafeInteger(retail) || retail <= 0) return showToast('Informe um preço de venda válido.');
         if (minimum !== null && (!Number.isSafeInteger(minimum) || minimum < 0)) return showToast('Confira o estoque mínimo.');
-        inventory.push({ id: uid(), name, code, brand: fields.get('brand').trim(), size: fields.get('size').trim(), stock: units, retail, minimum });
-      } else {
-        const product = inventory.find(p => p.id === fields.get('product'));
-        if (!product) return showToast('Selecione um produto.');
-        product.stock = units;
+        const product = { id: uid(), name, code, brand: fields.get('brand').trim(), size: fields.get('size').trim(), stock: 0, retail, minimum };
+        inventory.push(product);
+        updateStock(product, units, 'Saldo inicial');
+
       }
       renderInventory();
       showToast({product:'Produto cadastrado.', sale:'Venda registrada.', adjust:'Saldo atualizado.'}[action]);
@@ -213,10 +235,13 @@
     const monthAttendances = liveAttendances().filter((a) => a.date.slice(0, 7) === monthKey);
     const billed = monthAttendances.reduce((sum, a) => sum + Number(a.amount), 0);
     const received = liveAttendances().filter((a) => a.paymentStatus === 'paid' && a.paymentDate && a.paymentDate.slice(0, 7) === monthKey).reduce((sum, a) => sum + Number(a.amount), 0);
+    const scheduled = bookings.filter(b => b.status === 'Agendada' && b.date.startsWith(monthKey)).sort((a,b) => (a.date + a.time).localeCompare(b.date + b.time));
     const recent = [...monthAttendances].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 5);
     view.innerHTML = `<div class="page-heading"><div><div class="eyebrow">Acompanhamento complementar</div><h1>Visão geral</h1><p class="page-subtitle">Selecione um mês para consultar atendimentos e valores. O foco continua nas fichas e no histórico.</p></div><div class="overview-controls"><label class="overview-month">Mês consultado<input id="summary-month" type="month" value="${escapeHTML(monthKey)}" aria-label="Selecionar mês da visão geral"></label><button class="button button-primary" data-action="new-attendance"><span class="plus">＋</span> Novo atendimento</button></div></div>
       <div class="stats-grid"><div class="stat-card"><div class="stat-head">Atendimentos em ${escapeHTML(monthTitle)} <span class="stat-icon">▤</span></div><strong>${monthAttendances.length}</strong><small>Por data do atendimento · sem cancelados</small></div><div class="stat-card"><div class="stat-head">Total cobrado <span class="stat-icon">R$</span></div><strong>${brl(billed)}</strong><small>Por data do atendimento · ${escapeHTML(monthTitle)}</small></div><button class="stat-card stat-card-button" data-action="show-month-receipts" aria-label="Ver recebimentos de ${escapeHTML(monthTitle)}"><span class="stat-head">Recebido no mês <span class="stat-icon">✓</span></span><strong>${brl(received)}</strong><small>Por data do pagamento · clique para ver os registros</small></button></div>
       <section class="panel info-panel"><div class="section-title"><h2>Atendimentos de ${escapeHTML(monthTitle)}</h2><button class="button button-quiet" data-action="go-attendances">Ver todos ›</button></div><div class="recent-list">${recent.map((item) => { const c = clientById(item.clientId); return `<div class="recent-row"><span class="client-avatar ${c?.color || 'green'}">${escapeHTML(initials(c?.name || '?'))}</span><div class="attendance-info"><button class="recent-client-link" data-action="open-client" data-id="${item.clientId}">${escapeHTML(c?.name || 'Cliente')}</button><small>${item.procedures.map(escapeHTML).join(' · ')} · ${dateLabel(item.date)}</small></div><strong style="color:#515951;font:700 12px Manrope">${brl(item.amount)}</strong></div>`; }).join('') || `<div class="list-empty"><strong>Nenhum atendimento em ${escapeHTML(monthTitle)}</strong><p>Escolha outro mês ou registre um novo atendimento.</p></div>`}</div></section>
+      <section class="panel info-panel"><div class="section-title"><h2>Atendimentos agendados em ${escapeHTML(monthTitle)}</h2><button class="button button-quiet" data-page="agenda" data-action="go-agenda">Ver agenda</button></div>
+      ${scheduled.map(b => `<div class="recent-row"><div class="attendance-info"><strong>${escapeHTML(clientById(b.client)?.name || 'Cliente')}</strong><small>${escapeHTML(b.service)}</small></div><span>${dateLabel(b.date)} · ${escapeHTML(b.time)}</span></div>`).join('') || '<p>Nenhum atendimento agendado neste mês.</p>'}</section>
       <div class="prototype-note"><span>✳</span><div>Atendimentos e total cobrado usam a data do atendimento; recebimentos usam a data do pagamento. Registros cancelados ficam fora dos indicadores. Os dados são exemplos para validação.</div></div>`;
   };
 
@@ -450,8 +475,12 @@
     if (paymentStatus === 'paid' && amount > 0 && !paymentDate) return formError('Informe a data do pagamento.');
     if (old?.paymentStatus === 'paid' && old.amount !== amount && !window.confirm(`O valor já está marcado como pago (${brl(old.amount)}). Confirmar a correção para ${brl(amount)}?`)) return;
     const clientId = id ? old.clientId : formData.clientId;
+    if (!procedures.length && sold.length) procedures.push('Venda de produtos');
     const record = { id: old?.id || uid(), clientId, date: formData.date, amount, serviceAmount, sold, procedures, products: modalRoot.querySelector('#attendance-products').value.split(/\n|,/).map((v) => v.trim()).filter(Boolean), notes: modalRoot.querySelector('#attendance-notes').value.trim(), paymentStatus, paymentMethod: paymentMethod || '', paymentDate: paymentDate || '', cancelled: false };
-    for (const product of inventory) product.stock += (before.get(product.id) || 0) - (after.get(product.id) || 0);
+    for (const product of inventory) {
+      const delta = (before.get(product.id) || 0) - (after.get(product.id) || 0);
+      if (delta) updateStock(product, product.stock + delta, (old ? 'Correção de venda · ' : 'Venda · ') + clientById(clientId).name);
+    }
     const booking = bookings.find(b => b.id === modalRoot.dataset.booking); if (booking) { booking.visit = record.id; booking.status = "Atendida"; } if (old) Object.assign(old, record); else state.attendances.push(record);
     closeDrawer(); state.page = 'clientes'; state.selectedClientId = clientId; state.detailTab = 'history'; render(); showToast(id ? 'Atendimento atualizado' : 'Atendimento registrado');
   };
@@ -464,7 +493,10 @@
   const cancelAttendance = (id) => {
     const item = state.attendances.find((a) => a.id === id); if (!item || item.cancelled) return;
     if (!window.confirm('Cancelar este atendimento? O registro permanecerá no histórico e os produtos vendidos voltarão ao estoque.')) return;
-    for (const [productId, units] of saleQuantities(item.sold || [])) inventory.find(p => p.id === productId).stock += units;
+    for (const [productId, units] of saleQuantities(item.sold || [])) {
+      const product = inventory.find(p => p.id === productId);
+      updateStock(product, product.stock + units, 'Cancelamento de venda · ' + clientById(item.clientId).name);
+    }
     item.cancelled = true; closeDrawer(); render(); showToast('Atendimento cancelado e preservado no histórico');
   };
 
@@ -512,6 +544,7 @@
         case 'remove-chip': action.closest('.chip')?.remove(); break;
         case 'save-client': saveClient(action.dataset.id); break;
         case 'save-attendance': saveAttendance(action.dataset.id); break;
+        case 'go-agenda': setPage('agenda'); break;
         case 'go-attendances': setPage('atendimentos'); break;
         case 'show-month-receipts': showMonthReceipts(); break;
         case 'open-receipt': {
