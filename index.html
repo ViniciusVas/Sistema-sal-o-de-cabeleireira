@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#f7f6f2" />
+    <title>Meu salão — Protótipo</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <aside class="sidebar" aria-label="Navegação principal">
+        <a class="brand" href="#clientes" aria-label="Meu salão, início">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 32 32" fill="none"><path d="M16 4.5c1.8 4.2 3.4 5.8 7.5 7.5-4.1 1.7-5.7 3.3-7.5 7.5-1.7-4.2-3.3-5.8-7.5-7.5 4.2-1.7 5.8-3.3 7.5-7.5Z" fill="currentColor"/><path d="M24.5 19.5c.9 2.1 1.7 2.9 3.8 3.8-2.1.9-2.9 1.7-3.8 3.8-.9-2.1-1.7-2.9-3.8-3.8 2.1-.9 2.9-1.7 3.8-3.8Z" fill="currentColor"/></svg>
+          </span>
+          <span class="brand-copy"><strong>Meu salão</strong><small>gestão do dia a dia</small></span>
+        </a>
+
+        <div class="nav-label">MENU</div>
+        <nav class="side-nav"><button class="nav-link" data-page="agenda"><span class="nav-icon">▦</span><span>Agenda</span></button>
+          <button class="nav-link" data-page="resumo"><span class="nav-icon">◷</span><span>Visão geral</span></button>
+          <button class="nav-link active" data-page="clientes"><span class="nav-icon">♧</span><span>Clientes</span><span class="nav-count" id="nav-client-count">0</span></button>
+          <button class="nav-link" data-page="atendimentos"><span class="nav-icon">▤</span><span>Atendimentos</span></button>
+        </nav>
+
+        <div class="sidebar-note">
+          <span class="note-spark">✳</span>
+          <strong>Um cuidado de cada vez</strong>
+          <p>Encontre a ficha, veja o histórico e registre o próximo atendimento.</p>
+        </div>
+
+        <div class="profile-mini">
+          <span class="profile-avatar" id="profile-avatar">MC</span>
+          <span class="profile-copy"><strong id="profile-name">Marina Costa</strong><small>Profissional</small></span>
+          <button class="profile-dots" data-action="profile-menu" aria-label="Abrir opções do perfil" aria-haspopup="menu" aria-expanded="false">···</button>
+          <div class="profile-menu" role="menu" hidden><button data-action="edit-profile" role="menuitem">Editar meus dados</button></div>
+        </div>
+      </aside>
+
+      <main class="main-area">
+        <header class="topbar">
+          <div class="mobile-brand"><span class="brand-mark small">✳</span><strong>Meu salão</strong></div>
+          <div class="breadcrumbs"><span>Meu salão</span><span class="crumb-divider">/</span><strong id="breadcrumb-current">Clientes</strong></div>
+          <div class="topbar-right"><span class="today-label" id="today-label"></span><span class="top-avatar" id="top-avatar">MC</span></div>
+        </header>
+        <div id="view" class="view-container"></div>
+      </main>
+    </div>
+
+    <div id="modal-root"></div>
+    <div id="toast-root" aria-live="polite" aria-atomic="true"></div>
+    <script src="./app.js"></script>
+  </body>
+</html>
