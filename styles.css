@@ -371,4 +371,5 @@ h1 { margin-bottom: 7px; font: 800 28px 'Segoe UI', 'Aptos', sans-serif; letter-
 .cal-grid h3{color:#365848;background:#eff3ee;border-radius:7px}
 .cal-slot .button[data-cal="slot"]{background:transparent;color:#566957;border:0;font-variant-numeric:tabular-nums}
 .cal-event{border-left:3px solid #698c72;background:#edf4ee}
-@media(max-width:720px){.month-grid{min-width:510px}.month-cell{min-height:74px}.agenda-head>div{flex-wrap:wrap}.cal-tools h2{width:100%}}
+@media(max-width:720px){.month-grid{min-width:510px}.month-cell{min-height:74px}.agenda-head>div{flex-wrap:wrap}.cal-tools h2{width:100%}}.inventory-forms { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr)); gap:16px; margin-bottom:16px } .inventory-forms form { display:flex; flex-direction:column; gap:14px; align-items:stretch } .inventory-forms button { margin-top:auto }
+.inventory-forms form[data-stock="product"] { grid-column:1/-1 } .product-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,205px),1fr)); gap:14px } .stock-warning { display:block; color:#8b461d; font-weight:700 }
