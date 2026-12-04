@@ -59,14 +59,66 @@
     document.getElementById('profile-name').textContent = state.profile.name;
     document.getElementById('profile-avatar').textContent = initials(state.profile.name);
     document.getElementById('top-avatar').textContent = initials(state.profile.name);
-    const title = state.selectedClientId ? 'Ficha da cliente' : ({ agenda: 'Agenda', clientes: 'Clientes', atendimentos: 'Atendimentos', resumo: 'Visão geral', perfil: 'Meu perfil' }[state.page] || 'Clientes');
+    const title = state.selectedClientId ? 'Ficha da cliente' : ({ estoque: 'Produtos e vendas', agenda: 'Agenda', clientes: 'Clientes', atendimentos: 'Atendimentos', resumo: 'Visão geral', perfil: 'Meu perfil' }[state.page] || 'Clientes');
     document.getElementById('breadcrumb-current').textContent = title;
     if (state.selectedClientId) renderClientDetail();
     else if (state.page === 'agenda') drawAgenda(); else if (state.page === 'clientes') renderClients();
     else if (state.page === 'atendimentos') renderAttendances();
+    else if (state.page === 'estoque') renderInventory();
     else if (state.page === 'perfil') renderProfile();
     else renderSummary();
   };
+  const inventory = [];
+  const productLabel = p => [p.name, p.brand, p.size, p.code].filter(Boolean).join(' · ');
+
+  function renderInventory() {
+    const sales = state.attendances.filter(a => !a.cancelled && a.sold?.length)
+      .slice().sort((a,b) => b.date.localeCompare(a.date))
+      .flatMap(a => a.sold.map(line => ({ ...line, date: a.date, buyer: clientById(a.clientId)?.name || 'Cliente' })));
+    const options = inventory.map(p => `<option value="${p.id}">${escapeHTML(productLabel(p))} · ${p.stock} un.</option>`).join('');
+    const picker = `<label class="field">Produto<select required name="product"><option value="">Selecione</option>${options}</select></label>`;
+    const units = (label, min) => `<label class="field">${label}<input name="units" type="number" required min="${min}" step="1"></label>`;
+    const forms = [
+      ['product', 'Cadastrar produto', `<div class="product-fields">
+        <label class="field">Nome do produto<input name="name" required maxlength="120" placeholder="Shampoo hidratante"></label>
+        <label class="field">Marca<input name="brand" maxlength="80"></label>
+        <label class="field">Apresentação<input name="size" maxlength="60" placeholder="Ex.: frasco de 300 mL"></label>
+        <label class="field">Código do produto<input name="code" maxlength="64" placeholder="Opcional"></label>
+        <label class="field">Preço de venda (R$)<input name="retail" required type="number" min="0.01" step="0.01"></label>
+        ${units('Estoque inicial (unidades)', 0)}
+        <label class="field">Estoque mínimo (unidades)<input type="number" name="minimum" min="0" step="1" placeholder="Opcional"></label>
+        </div>`, 'Cadastrar'],
+      ['adjust', 'Ajustar estoque', picker + units('Novo saldo em unidades', 0), 'Salvar saldo']
+    ];
+    view.innerHTML = `<div class="page-heading"><h1>Produtos e vendas</h1><button class="button button-primary" data-action="new-attendance">Registrar atendimento</button></div><div class="inventory-forms">${forms.map(([id,title,fields,action]) => `<form class="panel info-panel" data-stock="${id}"><h2>${title}</h2>${fields}<button class="button button-primary" ${id !== 'product' && !inventory.length ? 'disabled' : ''}>${action}</button></form>`).join('')}</div>
+      <section class="panel info-panel"><h2>Estoque atual</h2>${inventory.map(p => `<div class="recent-row"><div class="attendance-info"><strong>${escapeHTML(productLabel(p))}</strong><small>${brl(p.retail / 100)} por unidade${p.minimum !== null ? ' · Mínimo: ' + p.minimum + ' un.' : ''}</small></div><div><strong>${p.stock} un.</strong>${p.stock === 0 || (p.minimum !== null && p.stock <= p.minimum) ? '<small class="stock-warning">' + (p.stock === 0 ? 'Esgotado' : 'Repor estoque') + '</small>' : ''}</div></div>`).join('') || '<p>Nenhum produto cadastrado.</p>'}</section>
+      <section class="panel info-panel"><h2>Vendas registradas</h2>${sales.map(s => `<div class="recent-row"><div class="attendance-info"><strong>${escapeHTML(s.name)}</strong><small>${escapeHTML(s.buyer)} · ${dateLabel(s.date)} · ${s.units} × ${brl(s.cents / 100)}</small></div><strong>${brl(s.units * s.cents / 100)}</strong></div>`).join('') || '<p>Nenhuma venda registrada.</p>'}</section>`;
+    view.querySelectorAll('[data-stock]').forEach(form => form.addEventListener('submit', event => {
+      event.preventDefault();
+      const fields = new FormData(form);
+      const units = Number(fields.get('units'));
+      if (!Number.isSafeInteger(units) || units < 0) return showToast('Informe uma quantidade inteira válida.');
+      const action = form.dataset.stock;
+      if (action === 'product') {
+        const name = fields.get('name').trim();
+        if (!name) return showToast('Informe o nome do produto.');
+        const code = fields.get('code').trim();
+        if (code && inventory.some(p => p.code.toLowerCase() === code.toLowerCase())) return showToast('Este código já está em uso.');
+        const retail = Math.round(Number(fields.get('retail')) * 100);
+        const minimum = fields.get('minimum') === '' ? null : Number(fields.get('minimum'));
+        if (!Number.isSafeInteger(retail) || retail <= 0) return showToast('Informe um preço de venda válido.');
+        if (minimum !== null && (!Number.isSafeInteger(minimum) || minimum < 0)) return showToast('Confira o estoque mínimo.');
+        inventory.push({ id: uid(), name, code, brand: fields.get('brand').trim(), size: fields.get('size').trim(), stock: units, retail, minimum });
+      } else {
+        const product = inventory.find(p => p.id === fields.get('product'));
+        if (!product) return showToast('Selecione um produto.');
+        product.stock = units;
+      }
+      renderInventory();
+      showToast({product:'Produto cadastrado.', sale:'Venda registrada.', adjust:'Saldo atualizado.'}[action]);
+    }));
+  }
+
   const renderClients = () => {
     const clients = visibleClients();
     const activeCount = activeClientCount();
@@ -131,7 +183,7 @@
       <div class="attendance-detail"><div class="detail-grid">
         <div class="detail-field"><label>Procedimentos</label><p>${item.procedures.map(escapeHTML).join('<br>')}</p></div>
         <div class="detail-field"><label>Pagamento</label><p>${item.cancelled ? 'Registro cancelado' : item.amount === 0 ? 'Cortesia · marcado como pago, sem forma de pagamento' : item.paymentStatus === 'paid' ? `${escapeHTML(item.paymentMethod || 'Forma não informada')} · ${dateLabel(item.paymentDate)}` : 'Pendente'}</p></div>
-        <div class="detail-field"><label>Produtos utilizados</label><p>${item.products.length ? item.products.map(escapeHTML).join('<br>') : 'Nenhum produto informado'}</p></div>
+        ${item.sold?.length ? `<div class="detail-field"><label>Produtos vendidos</label>${item.sold.map(line => `<p>${escapeHTML(line.name)} · ${line.units} × ${brl(line.cents / 100)}</p>`).join('')}</div>` : ''}<div class="detail-field"><label>Produtos utilizados</label><p>${item.products.length ? item.products.map(escapeHTML).join('<br>') : 'Nenhum produto informado'}</p></div>
         <div class="detail-field"><label>Observações</label><p>${item.notes ? escapeHTML(item.notes) : 'Sem observações'}</p></div>
       </div>
       ${item.cancelled ? '<p class="cancelled-message">Este registro foi cancelado e permanece no histórico para consulta.</p>' : `<div class="attendance-actions"><button class="button button-quiet" data-action="edit-attendance" data-id="${item.id}">Editar atendimento</button><button class="button button-quiet" data-action="cancel-attendance" data-id="${item.id}">Cancelar atendimento</button></div>`}
@@ -260,6 +312,34 @@
     closeDrawer(); render(); showToast(id ? 'Dados da cliente atualizados' : 'Cliente cadastrada com sucesso');
   };
   const formError = (message) => { const error = modalRoot.querySelector('#form-error'); error.textContent = message; error.style.display = 'block'; error.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); };
+  function saleRow(line = {}) {
+    const options = inventory.map(p => `<option value="${p.id}" ${p.id === line.productId ? 'selected' : ''}>${escapeHTML(productLabel(p))} · ${p.stock} un.</option>`).join('');
+    return `<div class="product-fields sale-row"><label class="field">Produto<select data-product><option value="">Selecione</option>${options}</select></label>
+      <label class="field">Quantidade<input type="number" data-units min="1" step="1" value="${line.units ?? 1}"></label>
+      <label class="field">Preço unitário (R$)<input type="number" data-price min="0.01" step="0.01" value="${line.cents ? (line.cents / 100).toFixed(2) : ''}"></label>
+      <button type="button" class="button button-secondary" data-remove-line>Remover produto</button></div>`;
+  }
+
+  function readSaleLines(form) {
+    return [...form.querySelectorAll('.sale-row')].map(row => {
+      const productId = row.querySelector('[data-product]').value;
+      const units = Number(row.querySelector('[data-units]').value);
+      const price = row.querySelector('[data-price]');
+      const cents = price.validity.valid ? Math.round(Number(price.value) * 100) : 0;
+      return { productId, units, cents };
+    });
+  }
+
+  function saleQuantities(lines) {
+    const totals = new Map();
+    for (const {productId, units} of lines) totals.set(productId, (totals.get(productId) || 0) + units);
+    return totals;
+  }
+
+  function attendanceTotal(form) {
+    const service = Math.round(Number(form.elements.amount.value) * 100);
+    return (service + readSaleLines(form).reduce((sum, line) => sum + line.units * line.cents, 0)) / 100;
+  }
   const attendanceForm = (attendance, clientId) => {
     const editing = Boolean(attendance);
     const currentClientId = clientId || attendance?.clientId || '';
@@ -274,17 +354,43 @@
     const body = `<form id="attendance-form" novalidate><div class="form-section-title">Dados do atendimento</div><div class="form-grid">
       ${clientField}
       <div class="field"><label for="attendance-date">Data do atendimento <span class="required">*</span></label><input id="attendance-date" name="date" type="date" required value="${escapeHTML(attendance?.date || dateISO(today))}"></div>
-      <div class="field"><label for="attendance-amount">Valor cobrado <span class="required">*</span></label><input id="attendance-amount" name="amount" type="number" min="0" step="0.01" required value="${attendance ? Number(attendance.amount).toFixed(2) : ''}" placeholder="0,00"><p class="helper-text">Use 0 para registrar uma cortesia.</p></div>
-      <div class="field full"><label for="procedure-entry">Procedimentos <span class="required">*</span></label><div class="procedure-input-row"><input id="procedure-entry" type="text" placeholder="Digite um procedimento e adicione"><button class="add-small" type="button" data-action="add-procedure">Adicionar</button></div><div class="chips" id="procedure-chips">${procedureChips}</div><p class="helper-text">Adicione um ou mais procedimentos à lista.</p></div>
-      <div class="field full"><label for="attendance-products">Produtos utilizados <span class="optional">opcional</span></label><textarea id="attendance-products" name="products" placeholder="Um produto por linha">${escapeHTML((attendance?.products || []).join('\n'))}</textarea></div>
+      <div class="field"><label for="attendance-amount">Valor dos serviços</label><input id="attendance-amount" name="amount" type="number" min="0" step="0.01" value="${attendance ? Number(attendance.serviceAmount ?? attendance.amount).toFixed(2) : ''}" placeholder="0,00"><p class="helper-text">Use zero para cortesia. Em uma venda sem serviço, deixe em branco.</p></div>
+      <div class="field full"><label for="procedure-entry">Procedimentos</label><div class="procedure-input-row"><input id="procedure-entry" type="text" placeholder="Digite um procedimento e adicione"><button class="add-small" type="button" data-action="add-procedure">Adicionar</button></div><div class="chips" id="procedure-chips">${procedureChips}</div><p class="helper-text">Em vendas sem serviço, deixe os procedimentos em branco.</p></div>
+      <div class="field full"><label for="attendance-products">Produtos utilizados <span class="optional">opcional</span></label><textarea id="attendance-products" name="products" placeholder="Somente para o histórico, um produto por linha">${escapeHTML((attendance?.products || []).join('\n'))}</textarea></div>
       <div class="field full"><label for="attendance-notes">Observações adicionais <span class="optional">opcional</span></label><textarea id="attendance-notes" name="notes" placeholder="Detalhes para lembrar sobre este atendimento">${escapeHTML(attendance?.notes || '')}</textarea></div>
-    </div><div class="form-divider"></div><div class="form-section-title">Pagamento</div><div id="payment-area"></div></form>`;
+    </div><div class="form-divider"></div><div class="form-section-title">Produtos vendidos</div>
+      <div id="sale-lines">${(attendance?.sold || []).map(saleRow).join('')}</div>
+      <button type="button" class="button button-secondary" id="add-sale-line" ${inventory.length ? '' : 'disabled'}>Adicionar produto à venda</button>
+      ${inventory.length ? '' : '<p class="helper-text">Cadastre um produto em Produtos e vendas para incluí-lo aqui.</p>'}
+      <div class="form-divider"></div><div class="form-section-title">Pagamento</div><p>Total do atendimento: <strong id="visit-total"></strong></p><div id="payment-area"></div></form>`;
     const footer = `<div class="footer-left">${editing && !attendance.cancelled ? `<button class="button button-danger" data-action="cancel-attendance" data-id="${attendance.id}">Cancelar atendimento</button>` : ''}</div><div class="footer-right"><button class="button button-secondary" data-action="close-modal">Cancelar</button><button class="button button-primary" data-action="save-attendance" data-id="${attendance?.id || ''}">${editing ? 'Salvar alterações' : 'Registrar atendimento'}</button></div>`;
     openDrawer(editing ? 'Editar atendimento' : 'Novo atendimento', 'Campos com * são obrigatórios. Datas de atendimento e pagamento são independentes.', body, footer, () => {
       const form = modalRoot.querySelector('#attendance-form');
       form.dataset.editId = attendance?.id || '';
       form.addEventListener('submit', (e) => { e.preventDefault(); saveAttendance(attendance?.id); });
-      modalRoot.querySelector('#attendance-amount').addEventListener('input', () => syncPaymentArea());
+      const lines = form.querySelector('#sale-lines');
+      const refreshTotal = () => {
+        const total = attendanceTotal(form);
+        form.querySelector('#visit-total').textContent = brl(total);
+        const free = String(total === 0 && form.elements.amount.value !== '');
+        if (form.dataset.free !== free) {
+          form.dataset.free = free;
+          syncPaymentArea();
+        }
+      };
+      form.querySelector('#add-sale-line').onclick = () => lines.insertAdjacentHTML('beforeend', saleRow());
+      lines.onclick = e => {
+        if (e.target.closest('[data-remove-line]')) { e.target.closest('.sale-row').remove(); refreshTotal(); }
+      };
+      lines.onchange = e => {
+        if (e.target.matches('[data-product]')) {
+          const product = inventory.find(p => p.id === e.target.value);
+          e.target.closest('.sale-row').querySelector('[data-price]').value = product ? (product.retail / 100).toFixed(2) : '';
+        }
+        refreshTotal();
+      };
+      form.addEventListener('input', refreshTotal);
+      refreshTotal();
       modalRoot.querySelector('#procedure-entry').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addProcedure(); } });
       modalRoot.querySelector('#payment-area').addEventListener('change', (e) => { if (e.target.name === 'paymentStatus') syncPaymentArea(e.target.value); });
       syncPaymentArea(chosenStatus);
@@ -294,7 +400,7 @@
     const area = modalRoot.querySelector('#payment-area');
     if (!area) return;
     const rawAmount = modalRoot.querySelector('#attendance-amount').value;
-    const amount = Number(rawAmount);
+    const amount = attendanceTotal(modalRoot.querySelector('#attendance-form'));
     if (rawAmount !== '' && amount === 0) { area.innerHTML = '<div class="auto-paid"><span>✓</span> Valor zero: atendimento marcado automaticamente como pago, sem forma de pagamento.</div>'; return; }
     const selected = forceStatus || modalRoot.querySelector('[name="paymentStatus"]:checked')?.value || '';
     const current = modalRoot.querySelector('#attendance-form')?.dataset.paymentStatus;
@@ -318,12 +424,24 @@
   const saveAttendance = (id) => {
     const form = modalRoot.querySelector('#attendance-form'); const formData = Object.fromEntries(new FormData(form).entries());
     const procedures = [...modalRoot.querySelectorAll('[data-procedure]')].map((chip) => chip.dataset.procedure.trim()).filter(Boolean);
-    const amount = Number(formData.amount);
+    const serviceAmount = Number(formData.amount);
+    const sold = readSaleLines(form);
+    const amount = attendanceTotal(form);
     if (!id && !formData.clientId) return formError('Selecione uma cliente.');
     if (!formData.date) return formError('Informe a data do atendimento.');
-    if (formData.amount === '' || !Number.isFinite(amount) || amount < 0) return formError('Informe um valor igual ou maior que zero.');
-    if (!procedures.length) return formError('Adicione pelo menos um procedimento.');
+    if ((!sold.length && formData.amount === '') || !form.elements.amount.validity.valid || serviceAmount < 0 || !Number.isSafeInteger(Math.round(amount * 100))) return formError('Informe um valor igual ou maior que zero.');
+    if (!procedures.length && (!sold.length || serviceAmount > 0)) return formError('Adicione um procedimento para registrar o serviço.');
     const old = id ? state.attendances.find((a) => a.id === id) : null;
+    const before = saleQuantities(old?.sold || []);
+    const after = saleQuantities(sold);
+    for (const line of sold) {
+      const product = inventory.find(p => p.id === line.productId);
+      if (!product || !Number.isSafeInteger(line.units) || line.units < 1 || !Number.isSafeInteger(line.cents) || line.cents < 1)
+        return formError('Confira produto, quantidade e preço de cada item vendido.');
+      if (after.get(product.id) > product.stock + (before.get(product.id) || 0))
+        return formError('Estoque insuficiente para ' + productLabel(product) + '.');
+      line.name = productLabel(product);
+    }
     const paymentStatus = amount === 0 ? 'paid' : form.dataset.paymentStatus;
     if (!paymentStatus) return formError('Escolha se o pagamento está pago ou pendente.');
     const paymentMethod = amount === 0 || paymentStatus === 'pending' ? '' : modalRoot.querySelector('#payment-method')?.value;
@@ -332,7 +450,8 @@
     if (paymentStatus === 'paid' && amount > 0 && !paymentDate) return formError('Informe a data do pagamento.');
     if (old?.paymentStatus === 'paid' && old.amount !== amount && !window.confirm(`O valor já está marcado como pago (${brl(old.amount)}). Confirmar a correção para ${brl(amount)}?`)) return;
     const clientId = id ? old.clientId : formData.clientId;
-    const record = { id: old?.id || uid(), clientId, date: formData.date, amount, procedures, products: modalRoot.querySelector('#attendance-products').value.split(/\n|,/).map((v) => v.trim()).filter(Boolean), notes: modalRoot.querySelector('#attendance-notes').value.trim(), paymentStatus, paymentMethod: paymentMethod || '', paymentDate: paymentDate || '', cancelled: false };
+    const record = { id: old?.id || uid(), clientId, date: formData.date, amount, serviceAmount, sold, procedures, products: modalRoot.querySelector('#attendance-products').value.split(/\n|,/).map((v) => v.trim()).filter(Boolean), notes: modalRoot.querySelector('#attendance-notes').value.trim(), paymentStatus, paymentMethod: paymentMethod || '', paymentDate: paymentDate || '', cancelled: false };
+    for (const product of inventory) product.stock += (before.get(product.id) || 0) - (after.get(product.id) || 0);
     const booking = bookings.find(b => b.id === modalRoot.dataset.booking); if (booking) { booking.visit = record.id; booking.status = "Atendida"; } if (old) Object.assign(old, record); else state.attendances.push(record);
     closeDrawer(); state.page = 'clientes'; state.selectedClientId = clientId; state.detailTab = 'history'; render(); showToast(id ? 'Atendimento atualizado' : 'Atendimento registrado');
   };
@@ -344,7 +463,8 @@
   };
   const cancelAttendance = (id) => {
     const item = state.attendances.find((a) => a.id === id); if (!item || item.cancelled) return;
-    if (!window.confirm('Cancelar este atendimento? O registro permanecerá no histórico e será excluído dos indicadores.')) return;
+    if (!window.confirm('Cancelar este atendimento? O registro permanecerá no histórico e os produtos vendidos voltarão ao estoque.')) return;
+    for (const [productId, units] of saleQuantities(item.sold || [])) inventory.find(p => p.id === productId).stock += units;
     item.cancelled = true; closeDrawer(); render(); showToast('Atendimento cancelado e preservado no histórico');
   };
 
